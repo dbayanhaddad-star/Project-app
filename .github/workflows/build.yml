@@ -1,0 +1,44 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack project
+        run: |
+          test -f project.zip
+          rm -rf app && mkdir app && unzip -q project.zip -d app
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.0'
+          channel: stable
+          cache: true
+      - name: Create Android project
+        working-directory: app
+        run: |
+          mv lib /tmp/keep_lib && mv pubspec.yaml /tmp/keep_pubspec.yaml
+          flutter create --org com.dental --project-name dental_clinic --platforms=android .
+          rm -rf lib test && mv /tmp/keep_lib lib && cp -f /tmp/keep_pubspec.yaml pubspec.yaml
+          bash ci/patch_android.sh
+          mkdir -p ~/.android && cp ci/debug.keystore ~/.android/debug.keystore
+      - name: Build release APK
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build apk --release
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Build ${{ github.run_number }}
+          files: app/build/app/outputs/flutter-apk/app-release.apk
